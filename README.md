@@ -30,38 +30,48 @@
 
 ```
 amusic-app/
-├── app-debug.apk                        # 编译生成的直接安装包 (~6.9MB)
+├── Amusic.apk                                # 最新编译调试安装包 (git 忽略)
 ├── app/
 │   ├── src/main/
-│   │   ├── AndroidManifest.xml          # 权限声明 (明文HTTP放行、前台媒体服务、通知)
+│   │   ├── AndroidManifest.xml               # 权限声明 (媒体前台服务、通知、单实例任务模式)
+│   │   ├── assets/
+│   │   │   ├── extracted_apis.enc            # 内置端侧加密音源规则包
+│   │   │   └── hls.min.js                    # 本地 0ms 拦截内置 HLS 引擎
 │   │   ├── res/
-│   │   │   ├── layout/activity_main.xml # 全屏沉浸式 WebView 与网络重试换源界面
-│   │   │   └── xml/network_security_config.xml # 明文 HTTP 流量白名单配置
+│   │   │   ├── layout/activity_main.xml      # 全屏沉浸式 WebView 与网络重试换源界面
+│   │   │   └── xml/network_security_config.xml # 信任锚与明文流量安全策略
 │   │   └── java/com/amusic/app/
-│   │       ├── MainActivity.kt          # 核心 Activity，负责容器生命周期与调度
+│   │       ├── MainActivity.kt               # 容器生命周期、文件选择/下载与调度中枢
 │   │       ├── bridge/
-│   │       │   ├── AmusicWebBridge.kt   # WebView 状态监听、精准 JS 注入与指令派发
-│   │       │   └── WebAppInterface.kt   # 原生与前端 JS 交互契约
+│   │       │   ├── AmusicWebBridge.kt        # Origin 白名单隔离、DocumentStart 注入与桥接
+│   │       │   └── WebAppInterface.kt        # 原生与前端 JS 交互契约
 │   │       ├── media/
-│   │       │   ├── MusicService.kt      # 前台服务生命周期保活与通知刷新
-│   │       │   ├── MediaSessionManager.kt # 系统锁屏/通知栏/蓝牙外设播控中枢
-│   │       │   └── ArtworkLoader.kt     # 封面单例加载与防内存溢出缩放
+│   │       │   ├── MusicService.kt           # 按需前台服务保活、线控拔出监听与通知刷新
+│   │       │   ├── MediaSessionManager.kt    # 系统锁屏/通知栏/蓝牙外设播控与进度同步
+│   │       │   └── ArtworkLoader.kt          # 共享连接池封面加载与 256px 防爆缩放
+│   │       ├── resolver/
+│   │       │   ├── ApiCrypto.kt              # PBKDF2-SHA256-CTR-HMAC 认证解密器
+│   │       │   ├── HttpClients.kt            # 全局共享 OkHttp 连接池、可取消协程与 SSRF 防护
+│   │       │   ├── LocalAudioProxy.kt        # Token 鉴权 + 防 SSRF 127.0.0.1 流代理
+│   │       │   ├── LocalResolver.kt          # 五平台检索、街声真并发竞速与音源测速
+│   │       │   └── SourceSyncManager.kt      # 每日音源同步与原子持久化
 │   │       └── ui/
-│   │           └── ServerConfigDialog.kt # 服务器换源弹窗
+│   │           └── ServerConfigDialog.kt     # 带严格 URL 校验的服务器换源弹窗
+│   ├── src/test/                             # 单元测试套件
 │   └── build.gradle.kts
 ├── build.gradle.kts
-└── gradle.properties                   # JDK 17 与构建配置
+└── gradle.properties                         # Gradle 与 JVM 构建配置
 ```
 
 ---
 
 ## 🚀 编译与构建
 
-项目使用 JDK 17 与 Gradle 8.7 构建：
+项目使用 JDK 17 与 Gradle 8.7 构建与测试：
 
 ```bash
 cd /home/yytak/gd/MyFiles/project/amusic-app
-JAVA_HOME=/home/yytak/jdk-17 bash gradlew assembleDebug
+JAVA_HOME=/home/yytak/jdk-17 bash gradlew testDebugUnitTest assembleDebug
 ```
 
-编译产物将生成在 `/home/yytak/.cache/amusic-app-build/app/outputs/apk/debug/app-debug.apk`，根目录下已同步放置 [`app-debug.apk`](file:///home/yytak/gd/MyFiles/project/amusic-app/app-debug.apk)。
+编译产物生成在 `/home/yytak/.cache/amusic-app-build/app/outputs/apk/debug/app-debug.apk`，根目录下同步放置了 [`Amusic.apk`](file:///home/yytak/gd/MyFiles/project/amusic-app/Amusic.apk)。
