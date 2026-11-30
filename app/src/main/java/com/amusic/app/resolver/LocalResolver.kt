@@ -190,8 +190,8 @@ class LocalResolver(private val context: Context) {
                     .url(hlsUrl)
                     .post("{}".toRequestBody(JSON_MEDIA_TYPE))
                     .header("User-Agent", UA_DESKTOP)
-                    .header("Referer", "[https://streetvoice.com/](https://streetvoice.com/)")
-                    .header("Origin", "[https://streetvoice.com](https://streetvoice.com)")
+                    .header("Referer", "https://streetvoice.com/")
+                    .header("Origin", "https://streetvoice.com")
                     .build()
                 httpClient.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
@@ -237,7 +237,7 @@ class LocalResolver(private val context: Context) {
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", UA_DESKTOP)
-                .header("Referer", "[https://streetvoice.com/](https://streetvoice.com/)")
+                .header("Referer", "https://streetvoice.com/")
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
@@ -294,7 +294,7 @@ class LocalResolver(private val context: Context) {
         if (rawLyrics.isBlank()) return arr
 
         val lrcTagRegex = Regex("""\[(\d{1,3}):(\d{2}(?:\.\d+)?)\]""")
-        val metaTagRegex = Regex("""^\[(ti\vert{}ar\vert{}al\vert{}by\vert{}offset):.*\]$""", RegexOption.IGNORE_CASE)
+        val metaTagRegex = Regex("""^\[(ti|ar|al|by|offset):.*\]$""", RegexOption.IGNORE_CASE)
         val hasLrcTag = lrcTagRegex.containsMatchIn(rawLyrics)
 
         if (isLrc || hasLrcTag) {
@@ -412,7 +412,7 @@ class LocalResolver(private val context: Context) {
                         .url("https://$domain/api/v5/song/123688/hls/file/")
                         .post("{}".toRequestBody(JSON_MEDIA_TYPE))
                         .header("User-Agent", UA_DESKTOP)
-                        .header("Referer", "[https://streetvoice.com/](https://streetvoice.com/)")
+                        .header("Referer", "https://streetvoice.com/")
                         .build()
                     httpClient.newCall(req).execute().use { resp ->
                         if (resp.isSuccessful) {
@@ -456,7 +456,7 @@ class LocalResolver(private val context: Context) {
 
     private suspend fun searchCandidates(title: String, artist: String, duration: Int): List<CandidateSong> = coroutineScope {
         val cleanTitle = cleanSearchKeyword(title)
-        val query = "$cleanTitle$artist".trim()
+        val query = "$cleanTitle $artist".trim()
 
         val kwDeferred = async { searchKuwo(query, title, artist, duration) }
         val kgDeferred = async { searchKugou(query, title, artist, duration) }
@@ -472,7 +472,7 @@ class LocalResolver(private val context: Context) {
     private fun searchKuwo(query: String, targetTitle: String, targetArtist: String, targetDuration: Int): CandidateSong? {
         try {
             val encodedQuery = URLEncoder.encode(query, "UTF-8")
-            val url = "[https://search.kuwo.cn/r.s?client=kt&all=$encodedQuery&pn=0&rn=5&uid=794762528&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newsearch=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1](https://search.kuwo.cn/r.s?client=kt&all=$encodedQuery&pn=0&rn=5&uid=794762528&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newsearch=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1)"
+            val url = "https://search.kuwo.cn/r.s?client=kt&all=$encodedQuery&pn=0&rn=5&uid=794762528&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newsearch=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1"
             val req = Request.Builder().url(url).header("User-Agent", "okhttp/3.10.0").build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
@@ -499,7 +499,7 @@ class LocalResolver(private val context: Context) {
     private fun searchKugou(query: String, targetTitle: String, targetArtist: String, targetDuration: Int): CandidateSong? {
         try {
             val encodedQuery = URLEncoder.encode(query, "UTF-8")
-            val url = "[https://songsearch.kugou.com/song_search_v2?keyword=$encodedQuery&page=1&pagesize=5&clientver=&platform=WebFilter](https://songsearch.kugou.com/song_search_v2?keyword=$encodedQuery&page=1&pagesize=5&clientver=&platform=WebFilter)"
+            val url = "https://songsearch.kugou.com/song_search_v2?keyword=$encodedQuery&page=1&pagesize=5&clientver=&platform=WebFilter"
             val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
@@ -527,7 +527,7 @@ class LocalResolver(private val context: Context) {
     private fun searchNetease(query: String, targetTitle: String, targetArtist: String, targetDuration: Int): CandidateSong? {
         try {
             val encodedQuery = URLEncoder.encode(query, "UTF-8")
-            val url = "[https://music.163.com/api/search/get/web?s=$encodedQuery&type=1&offset=0&total=true&limit=5](https://music.163.com/api/search/get/web?s=$encodedQuery&type=1&offset=0&total=true&limit=5)"
+            val url = "https://music.163.com/api/search/get/web?s=$encodedQuery&type=1&offset=0&total=true&limit=5"
             val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null

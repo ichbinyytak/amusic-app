@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 /**
  * 音乐前台常驻服务
  * 1. 在 onCreate 立即安全启动前台通知，彻底根除 Android 8.0+ 5秒启动超时 Crash
- * 2. 协调 MediaSessionManager、AudioFocusHelper 与 ArtworkLoader
+ * 2. 协调 MediaSessionManager 与 ArtworkLoader（音频焦点由 WebView Chromium 独占托管，避免同进程双焦点互抢）
  */
 typealias MusicControlListener = MediaSessionManager.ControlListener
 
@@ -50,7 +50,6 @@ class MusicService : Service() {
 
     private lateinit var notificationManager: NotificationManager
     private lateinit var mediaSessionManager: MediaSessionManager
-    private lateinit var audioFocusHelper: AudioFocusHelper
     private lateinit var artworkLoader: ArtworkLoader
 
     private var currentTitle: String = "Amusic"
@@ -58,7 +57,7 @@ class MusicService : Service() {
     private var currentAlbum: String = "Amusic"
     private var currentArtworkUrl: String = ""
     private var isPlaying: Boolean = false
-    private var resumeOnFocusGain: Boolean = false
+    private var isForegroundStarted: Boolean = false
     private var cachedArtwork: Bitmap? = null
 
     private var wakeLock: PowerManager.WakeLock? = null
@@ -86,24 +85,6 @@ class MusicService : Service() {
         createNotificationChannel()
 
         mediaSessionManager = MediaSessionManager(this) { controlListener }
-
-        audioFocusHelper = AudioFocusHelper(
-            context = this,
-            onAudioFocusLost = { isTransient ->
-                if (isPlaying) {
-                    resumeOnFocusGain = isTransient
-                    controlListener?.onCommandPause()
-                } else {
-                    resumeOnFocusGain = false
-                }
-            },
-            onAudioFocusGained = {
-                if (resumeOnFocusGain) {
-                    resumeOnFocusGain = false
-                    controlListener?.onCommandPlay()
-                }
-            }
-        )
 
         // 关键防护：在 onCreate 立即启动前台服务，满足系统 5 秒契约
         startForegroundSafely(buildNotification())
@@ -134,29 +115,29 @@ class MusicService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        isForegroundStarted = true
+    }
+
+    private fun updateNotification() {
+        val notification = buildNotification()
+        if (!isForegroundStarted) {
+            startForegroundSafely(notification)
+        } else {
+            notificationManager.notify(NOTIFICATION_ID, notification)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_PLAY -> {
-                resumeOnFocusGain = false
-                controlListener?.onCommandPlay()
-            }
-            ACTION_PAUSE -> {
-                resumeOnFocusGain = false
-                controlListener?.onCommandPause()
-            }
-            ACTION_TOGGLE_PLAY -> {
-                resumeOnFocusGain = false
-                controlListener?.onCommandTogglePlay()
-            }
+            ACTION_PLAY -> controlListener?.onCommandPlay()
+            ACTION_PAUSE -> controlListener?.onCommandPause()
+            ACTION_TOGGLE_PLAY -> controlListener?.onCommandTogglePlay()
             ACTION_PREV -> controlListener?.onCommandPrev()
             ACTION_NEXT -> controlListener?.onCommandNext()
             ACTION_STOP -> {
-                resumeOnFocusGain = false
                 controlListener?.onCommandPause()
                 releaseLocks()
-                audioFocusHelper.abandonFocus()
+                isForegroundStarted = false
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -168,7 +149,7 @@ class MusicService : Service() {
         super.onTaskRemoved(rootIntent)
         // 彻底根除应用划卡后产生死锁通知栏及后台僵尸服务
         releaseLocks()
-        audioFocusHelper.abandonFocus()
+        isForegroundStarted = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -177,19 +158,13 @@ class MusicService : Service() {
         this.isPlaying = playing
 
         if (playing) {
-            resumeOnFocusGain = false
-            audioFocusHelper.requestFocus()
             acquireLocks()
         } else {
             releaseLocks()
-            // 仅在非音频焦点被动打断时（即主动暂停时）才释放音频焦点
-            if (!resumeOnFocusGain) {
-                audioFocusHelper.abandonFocus()
-            }
         }
 
         mediaSessionManager.updatePlaybackState(playing)
-        startForegroundSafely(buildNotification())
+        updateNotification()
     }
 
     fun updateTrackMetadata(title: String, artist: String, album: String, artworkUrl: String) {
@@ -199,7 +174,7 @@ class MusicService : Service() {
 
         if (cachedArtwork != null && artworkUrl == currentArtworkUrl) {
             mediaSessionManager.updateMetadata(currentTitle, currentArtist, currentAlbum, cachedArtwork)
-            startForegroundSafely(buildNotification())
+            updateNotification()
             return
         }
 
@@ -207,7 +182,7 @@ class MusicService : Service() {
         this.cachedArtwork = null // 关键重置：防止切歌时残留上一首歌曲的封面造成状态污染
         imageLoadingJob?.cancel()
         mediaSessionManager.updateMetadata(currentTitle, currentArtist, currentAlbum, null)
-        startForegroundSafely(buildNotification())
+        updateNotification()
 
         if (artworkUrl.isNotEmpty()) {
             imageLoadingJob = serviceScope.launch {
@@ -215,9 +190,19 @@ class MusicService : Service() {
                 if (bitmap != null && artworkUrl == currentArtworkUrl) {
                     cachedArtwork = bitmap
                     mediaSessionManager.updateMetadata(currentTitle, currentArtist, currentAlbum, cachedArtwork)
-                    startForegroundSafely(buildNotification())
+                    updateNotification()
                 }
             }
+        }
+    }
+
+    private fun buildServicePendingIntent(requestCode: Int, action: String): PendingIntent {
+        val intent = Intent(this, MusicService::class.java).apply { this.action = action }
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(this, requestCode, intent, flags)
+        } else {
+            PendingIntent.getService(this, requestCode, intent, flags)
         }
     }
 
@@ -230,25 +215,12 @@ class MusicService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val prevPending = PendingIntent.getService(
-            this, 1,
-            Intent(this, MusicService::class.java).apply { action = ACTION_PREV },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val prevPending = buildServicePendingIntent(1, ACTION_PREV)
+        val playPausePending = buildServicePendingIntent(
+            2,
+            if (isPlaying) ACTION_PAUSE else ACTION_PLAY
         )
-
-        val playPausePending = PendingIntent.getService(
-            this, 2,
-            Intent(this, MusicService::class.java).apply {
-                action = if (isPlaying) ACTION_PAUSE else ACTION_PLAY
-            },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
-        val nextPending = PendingIntent.getService(
-            this, 3,
-            Intent(this, MusicService::class.java).apply { action = ACTION_NEXT },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+        val nextPending = buildServicePendingIntent(3, ACTION_NEXT)
 
         val playPauseIcon = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
         val playPauseTitle = if (isPlaying) "暂停" else "播放"
@@ -329,7 +301,7 @@ class MusicService : Service() {
         releaseLocks()
         imageLoadingJob?.cancel()
         serviceScope.cancel()
-        audioFocusHelper.abandonFocus()
+        isForegroundStarted = false
         mediaSessionManager.release()
     }
 }

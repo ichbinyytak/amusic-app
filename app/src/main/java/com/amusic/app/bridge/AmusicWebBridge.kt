@@ -164,303 +164,318 @@ class AmusicWebBridge(
     private fun injectNativeBridge(view: WebView?) {
         val bridgeJs = """
             (function() {
-                if (window.__amusic_bridge_injected) return;
-                window.__amusic_bridge_injected = true;
-                window.__amusic_sv_lyrics_cache = window.__amusic_sv_lyrics_cache || {};
+                if (!window.__amusic_bridge_injected) {
+                    window.__amusic_bridge_injected = true;
+                    window.__amusic_sv_lyrics_cache = window.__amusic_sv_lyrics_cache || {};
 
-                // 0. 监听 <audio> 的 error 事件，打印具体错误码与地址
-                function reportAudioError(audio, evt) {
-                    try {
-                        var err = audio ? audio.error : null;
-                        var errCode = err ? err.code : 'unknown';
-                        var errMsg = err ? (err.message || '') : '';
-                        var src = (audio && (audio.currentSrc || audio.src)) || '';
-                        var codeMap = {
-                            1: 'MEDIA_ERR_ABORTED',
-                            2: 'MEDIA_ERR_NETWORK',
-                            3: 'MEDIA_ERR_DECODE',
-                            4: 'MEDIA_ERR_SRC_NOT_SUPPORTED'
-                        };
-                        var codeLabel = codeMap[errCode] ? (' (' + codeMap[errCode] + ')') : '';
-                        var logMsg = "[AudioError] 播放失败: code=" + errCode + codeLabel + ", message=" + errMsg + ", src=" + src;
-                        if (window.AmusicNative && typeof window.AmusicNative.log === 'function') {
-                            window.AmusicNative.log(logMsg);
-                        } else {
-                            console.error(logMsg);
-                        }
-                    } catch(ex) {
-                        console.error("[AmusicNative] reportAudioError error:", ex);
-                    }
-                }
-
-                document.addEventListener('error', function(e) {
-                    var target = e.target;
-                    if (target) {
-                        if (target.tagName && target.tagName.toLowerCase() === 'audio') {
-                            reportAudioError(target, e);
-                        } else if (target.tagName && target.tagName.toLowerCase() === 'source' && target.parentElement && target.parentElement.tagName.toLowerCase() === 'audio') {
-                            reportAudioError(target.parentElement, e);
+                    // 0. 监听 <audio> 的 error 事件，打印具体错误码与地址
+                    function reportAudioError(audio, evt) {
+                        try {
+                            var err = audio ? audio.error : null;
+                            var errCode = err ? err.code : 'unknown';
+                            var errMsg = err ? (err.message || '') : '';
+                            var src = (audio && (audio.currentSrc || audio.src)) || '';
+                            var codeMap = {
+                                1: 'MEDIA_ERR_ABORTED',
+                                2: 'MEDIA_ERR_NETWORK',
+                                3: 'MEDIA_ERR_DECODE',
+                                4: 'MEDIA_ERR_SRC_NOT_SUPPORTED'
+                            };
+                            var codeLabel = codeMap[errCode] ? (' (' + codeMap[errCode] + ')') : '';
+                            var logMsg = "[AudioError] 播放失败: code=" + errCode + codeLabel + ", message=" + errMsg + ", src=" + src;
+                            if (window.AmusicNative && typeof window.AmusicNative.log === 'function') {
+                                window.AmusicNative.log(logMsg);
+                            } else {
+                                console.error(logMsg);
+                            }
+                        } catch(ex) {
+                            console.error("[AmusicNative] reportAudioError error:", ex);
                         }
                     }
-                }, true);
 
-                // 1. 提供给原生调用的全局控制派发器 (严格幂等控制)
-                window.__amusic_dispatch = function(action) {
-                    try {
-                        if (window.player) {
+                    document.addEventListener('error', function(e) {
+                        var target = e.target;
+                        if (target) {
+                            if (target.tagName && target.tagName.toLowerCase() === 'audio') {
+                                reportAudioError(target, e);
+                            } else if (target.tagName && target.tagName.toLowerCase() === 'source' && target.parentElement && target.parentElement.tagName.toLowerCase() === 'audio') {
+                                reportAudioError(target.parentElement, e);
+                            }
+                        }
+                    }, true);
+
+                    // 1. 提供给原生调用的全局控制派发器 (严格幂等控制)
+                    window.__amusic_dispatch = function(action) {
+                        try {
+                            if (window.player) {
+                                if (action === 'togglePlay') {
+                                    window.player.togglePlay();
+                                } else if (action === 'play') {
+                                    if (window.player.audio && window.player.audio.paused) {
+                                        window.player.togglePlay();
+                                    }
+                                } else if (action === 'pause') {
+                                    if (window.player.audio && !window.player.audio.paused) {
+                                        window.player.togglePlay();
+                                    }
+                                } else if (action === 'next') {
+                                    window.player.next();
+                                } else if (action === 'prev') {
+                                    window.player.prev();
+                                }
+                                return;
+                            }
+
                             if (action === 'togglePlay') {
-                                window.player.togglePlay();
-                            } else if (action === 'play') {
-                                if (window.player.audio && window.player.audio.paused) {
-                                    window.player.togglePlay();
-                                }
-                            } else if (action === 'pause') {
-                                if (window.player.audio && !window.player.audio.paused) {
-                                    window.player.togglePlay();
-                                }
+                                var playBtn = document.querySelector('#btnPlayToggle') || document.querySelector('.btn-play');
+                                if (playBtn) playBtn.click();
                             } else if (action === 'next') {
-                                window.player.next();
+                                var nextBtn = document.querySelector('#btnNext') || document.querySelector('.btn-next');
+                                if (nextBtn) nextBtn.click();
                             } else if (action === 'prev') {
-                                window.player.prev();
+                                var prevBtn = document.querySelector('#btnPrev') || document.querySelector('.btn-prev');
+                                if (prevBtn) prevBtn.click();
                             }
-                            return;
+                        } catch(e) {
+                            console.error("[AmusicNative] dispatch error:", e);
                         }
+                    };
 
-                        if (action === 'togglePlay') {
-                            var playBtn = document.querySelector('#btnPlayToggle') || document.querySelector('.btn-play');
-                            if (playBtn) playBtn.click();
-                        } else if (action === 'next') {
-                            var nextBtn = document.querySelector('#btnNext') || document.querySelector('.btn-next');
-                            if (nextBtn) nextBtn.click();
-                        } else if (action === 'prev') {
-                            var prevBtn = document.querySelector('#btnPrev') || document.querySelector('.btn-prev');
-                            if (prevBtn) prevBtn.click();
+                    // 2. 获取真实歌曲对象
+                    function getCurrentSong() {
+                        if (!window.player) return null;
+                        if (window.player.playlist && window.player.currentIndex >= 0 && window.player.currentIndex < window.player.playlist.length) {
+                            return window.player.playlist[window.player.currentIndex];
                         }
-                    } catch(e) {
-                        console.error("[AmusicNative] dispatch error:", e);
+                        return null;
                     }
-                };
 
-                // 2. 获取真实歌曲对象
-                function getCurrentSong() {
-                    if (!window.player) return null;
-                    if (window.player.playlist && window.player.currentIndex >= 0 && window.player.currentIndex < window.player.playlist.length) {
-                        return window.player.playlist[window.player.currentIndex];
-                    }
-                    return null;
-                }
+                    var lastSentKey = "";
+                    var lastSentState = null;
 
-                var lastSentKey = "";
-                var lastSentState = null;
-
-                function syncState() {
-                    try {
-                        var s = getCurrentSong();
-                        if (s) {
-                            var title = s.title || s.name || "未知曲目";
-                            var artist = s.artist || "Apple Music";
-                            var album = s.album || "Amusic";
-                            var artwork = s.artwork || s.cover || s.picUrl || "";
-                            var songKey = title + "|" + artist + "|" + album + "|" + artwork;
-                            if (songKey !== lastSentKey && window.AmusicNative) {
-                                lastSentKey = songKey;
-                                window.AmusicNative.onTrackChanged(title, artist, album, artwork);
+                    function syncState() {
+                        try {
+                            var s = getCurrentSong();
+                            if (s) {
+                                var title = s.title || s.name || "未知曲目";
+                                var artist = s.artist || "Apple Music";
+                                var album = s.album || "Amusic";
+                                var artwork = s.artwork || s.cover || s.picUrl || "";
+                                var songKey = title + "|" + artist + "|" + album + "|" + artwork;
+                                if (songKey !== lastSentKey && window.AmusicNative) {
+                                    lastSentKey = songKey;
+                                    window.AmusicNative.onTrackChanged(title, artist, album, artwork);
+                                }
                             }
-                        }
 
-                        var isPlaying = (window.player && window.player.isPlaying) || (window.player && window.player.audio && !window.player.audio.paused) || false;
-                        if (isPlaying !== lastSentState && window.AmusicNative) {
-                            lastSentState = isPlaying;
-                            window.AmusicNative.onPlaybackStateChanged(isPlaying);
-                        }
+                            var audio = window.player && window.player.audio;
+                            var audioSrc = (audio && (audio.currentSrc || audio.src)) || "";
+                            // 过滤前端 unlockAudio() 播放的静音占位 WAV，避免原生通知栏/服务状态抖动
+                            if (audioSrc.indexOf("data:audio/wav") === 0) {
+                                return;
+                            }
 
-                        if (window.player && window.player.audio && !window.player.audio.__amusic_error_hooked) {
-                            window.player.audio.__amusic_error_hooked = true;
-                            window.player.audio.addEventListener('error', function(e) {
-                                reportAudioError(this, e);
-                            });
+                            var isPlaying = !!(audio && !audio.paused && !audio.ended && audioSrc);
+                            if (isPlaying !== lastSentState && window.AmusicNative) {
+                                lastSentState = isPlaying;
+                                window.AmusicNative.onPlaybackStateChanged(isPlaying);
+                            }
+
+                            if (audio && !audio.__amusic_error_hooked) {
+                                audio.__amusic_error_hooked = true;
+                                audio.addEventListener('error', function(e) {
+                                    reportAudioError(this, e);
+                                });
+                            }
+                        } catch(e) {
+                            console.error("[AmusicNative] sync error:", e);
                         }
-                    } catch(e) {
-                        console.error("[AmusicNative] sync error:", e);
                     }
-                }
 
-                document.addEventListener('play', function() { syncState(); }, true);
-                document.addEventListener('pause', function() { syncState(); }, true);
+                    window.__amusic_sync_state = syncState;
+                    document.addEventListener('play', function() { syncState(); }, true);
+                    document.addEventListener('pause', function() { syncState(); }, true);
+                    document.addEventListener('ended', function() { syncState(); }, true);
 
-                if (window.player && typeof window.player.on === 'function') {
-                    window.player.on('stateChange', function() { syncState(); });
-                    window.player.on('playlistChange', function() { syncState(); });
-                }
+                    if (!window.__amusic_sync_timer) {
+                        window.__amusic_sync_timer = setInterval(syncState, 2500);
+                    }
 
-                syncState();
-                setInterval(syncState, 2500);
+                    // 3. 关键拦截：劫持 fetch 请求
+                    if (!window.__amusic_fetch_hooked) {
+                        window.__amusic_fetch_hooked = true;
+                        var _origFetch = window.fetch;
+                        window.fetch = async function(input, init) {
+                            var url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+                            var signal = init && init.signal;
+                            if (signal && signal.aborted) {
+                                var abortErr = new Error("The user aborted a request.");
+                                abortErr.name = "AbortError";
+                                throw abortErr;
+                            }
 
-                // 3. 关键拦截：劫持 fetch 请求
-                if (!window.__amusic_fetch_hooked) {
-                    window.__amusic_fetch_hooked = true;
-                    var _origFetch = window.fetch;
-                    window.fetch = async function(input, init) {
-                        var url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-                        var signal = init && init.signal;
-                        if (signal && signal.aborted) {
-                            var abortErr = new Error("The user aborted a request.");
-                            abortErr.name = "AbortError";
-                            throw abortErr;
-                        }
+                            // A. 拦截 /api/resolve: 端侧极速直连与街声双线竞速
+                            if (url.indexOf('/api/resolve') !== -1 && init && init.method === 'POST') {
+                                try {
+                                    if (window.AmusicNative && typeof window.AmusicNative.resolveSong === 'function') {
+                                        var payloadStr = typeof init.body === 'string' ? init.body : JSON.stringify(init.body || {});
+                                        var parsedReq = {};
+                                        try { parsedReq = JSON.parse(payloadStr); } catch(_) {}
+                                        var reqSongId = String(parsedReq.id || parsedReq.songId || parsedReq.song_id || parsedReq.mid || '');
 
-                        // A. 拦截 /api/resolve: 端侧极速直连与街声双线竞速
-                        if (url.indexOf('/api/resolve') !== -1 && init && init.method === 'POST') {
-                            try {
-                                if (window.AmusicNative && typeof window.AmusicNative.resolveSong === 'function') {
-                                    var payloadStr = typeof init.body === 'string' ? init.body : JSON.stringify(init.body || {});
-                                    var parsedReq = {};
-                                    try { parsedReq = JSON.parse(payloadStr); } catch(_) {}
-                                    var reqSongId = String(parsedReq.id || parsedReq.songId || parsedReq.song_id || parsedReq.mid || '');
+                                        var localRes = await new Promise(function(resolve, reject) {
+                                            var reqId = 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+                                            window.__amusic_resolve_callbacks = window.__amusic_resolve_callbacks || {};
+                                            window.__amusic_resolve_callbacks[reqId] = resolve;
 
-                                    var localRes = await new Promise(function(resolve, reject) {
-                                        var reqId = 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2);
-                                        window.__amusic_resolve_callbacks = window.__amusic_resolve_callbacks || {};
-                                        window.__amusic_resolve_callbacks[reqId] = resolve;
+                                            if (signal) {
+                                                signal.addEventListener('abort', function() {
+                                                    if (window.__amusic_resolve_callbacks[reqId]) {
+                                                        delete window.__amusic_resolve_callbacks[reqId];
+                                                    }
+                                                    var err = new Error("The user aborted a request.");
+                                                    err.name = "AbortError";
+                                                    reject(err);
+                                                }, { once: true });
+                                            }
 
-                                        if (signal) {
-                                            signal.addEventListener('abort', function() {
+                                            setTimeout(function() {
                                                 if (window.__amusic_resolve_callbacks[reqId]) {
                                                     delete window.__amusic_resolve_callbacks[reqId];
-                                                }
-                                                var err = new Error("The user aborted a request.");
-                                                err.name = "AbortError";
-                                                reject(err);
-                                            }, { once: true });
-                                        }
-
-                                        setTimeout(function() {
-                                            if (window.__amusic_resolve_callbacks[reqId]) {
-                                                delete window.__amusic_resolve_callbacks[reqId];
-                                                resolve(null);
-                                            }
-                                        }, 5500);
-                                        window.AmusicNative.resolveSong(reqId, payloadStr);
-                                    });
-
-                                    if (localRes && localRes.success && localRes.url) {
-                                        if (reqSongId && Array.isArray(localRes.lyrics) && localRes.lyrics.length > 0) {
-                                            window.__amusic_sv_lyrics_cache[reqSongId] = localRes.lyrics;
-                                        }
-                                        return new Response(JSON.stringify(localRes), {
-                                            status: 200,
-                                            headers: { 'Content-Type': 'application/json' }
-                                        });
-                                    }
-                                }
-                            } catch(e) {
-                                if (e && e.name === 'AbortError') throw e;
-                                console.warn("[AmusicNative] 端侧寻链异常，回退云端:", e);
-                            }
-                        }
-
-                        // B. 拦截 /api/lyric: 街声歌词优先命中 JS 缓存，其次双线并发拉取
-                        if (url.indexOf('/api/lyric') !== -1 && (url.indexOf('platform=streetvoice') !== -1 || url.indexOf('platform=sv') !== -1)) {
-                            try {
-                                var queryStr = url.split('?')[1] || '';
-                                var match = queryStr.match(/(?:^|&)(?:id|songId|song_id)=([^&]+)/);
-                                var sid = match ? decodeURIComponent(match[1]) : null;
-                                if (sid) {
-                                    if (window.__amusic_sv_lyrics_cache[sid]) {
-                                        return new Response(JSON.stringify(window.__amusic_sv_lyrics_cache[sid]), {
-                                            status: 200,
-                                            headers: { 'Content-Type': 'application/json' }
-                                        });
-                                    }
-                                    if (window.AmusicNative && typeof window.AmusicNative.getStreetVoiceLyrics === 'function') {
-                                        var lrcRes = await new Promise(function(resolve) {
-                                            var reqId = 'lrc_' + Date.now() + '_' + Math.random().toString(36).slice(2);
-                                            window.__amusic_lrc_callbacks = window.__amusic_lrc_callbacks || {};
-                                            window.__amusic_lrc_callbacks[reqId] = resolve;
-                                            setTimeout(function() {
-                                                if (window.__amusic_lrc_callbacks[reqId]) {
-                                                    delete window.__amusic_lrc_callbacks[reqId];
                                                     resolve(null);
                                                 }
-                                            }, 4500);
-                                            window.AmusicNative.getStreetVoiceLyrics(reqId, sid);
+                                            }, 5500);
+                                            window.AmusicNative.resolveSong(reqId, payloadStr);
                                         });
-                                        if (lrcRes && Array.isArray(lrcRes)) {
-                                            if (lrcRes.length > 0) {
-                                                window.__amusic_sv_lyrics_cache[sid] = lrcRes;
+
+                                        if (localRes && localRes.success && localRes.url) {
+                                            if (reqSongId && Array.isArray(localRes.lyrics) && localRes.lyrics.length > 0) {
+                                                window.__amusic_sv_lyrics_cache[reqSongId] = localRes.lyrics;
                                             }
-                                            return new Response(JSON.stringify(lrcRes), {
+                                            return new Response(JSON.stringify(localRes), {
                                                 status: 200,
                                                 headers: { 'Content-Type': 'application/json' }
                                             });
                                         }
                                     }
+                                } catch(e) {
+                                    if (e && e.name === 'AbortError') throw e;
+                                    console.warn("[AmusicNative] 端侧寻链异常，回退云端:", e);
                                 }
-                            } catch(e) {
-                                console.warn("[AmusicNative] 端侧街声歌词异常，回退云端:", e);
                             }
-                        }
 
-                        // C. 拦截 /api/sources: 替换为手机端本机的实测延迟清单
-                        if (url.indexOf('/api/sources') !== -1 && (!init || !init.method || init.method === 'GET')) {
-                            try {
-                                if (window.AmusicNative && typeof window.AmusicNative.getSourcesRanking === 'function') {
-                                    var localRanking = await new Promise(function(resolve) {
-                                        var reqId = 'rank_' + Date.now() + '_' + Math.random().toString(36).slice(2);
-                                        window.__amusic_rank_callbacks = window.__amusic_rank_callbacks || {};
-                                        window.__amusic_rank_callbacks[reqId] = resolve;
-                                        setTimeout(function() {
-                                            if (window.__amusic_rank_callbacks[reqId]) {
-                                                delete window.__amusic_rank_callbacks[reqId];
-                                                resolve(null);
+                            // B. 拦截 /api/lyric: 街声歌词优先命中 JS 缓存，其次双线并发拉取
+                            if (url.indexOf('/api/lyric') !== -1 && (url.indexOf('platform=streetvoice') !== -1 || url.indexOf('platform=sv') !== -1)) {
+                                try {
+                                    var queryStr = url.split('?')[1] || '';
+                                    var match = queryStr.match(/(?:^|&)(?:id|songId|song_id)=([^&]+)/);
+                                    var sid = match ? decodeURIComponent(match[1]) : null;
+                                    if (sid) {
+                                        if (window.__amusic_sv_lyrics_cache[sid]) {
+                                            return new Response(JSON.stringify(window.__amusic_sv_lyrics_cache[sid]), {
+                                                status: 200,
+                                                headers: { 'Content-Type': 'application/json' }
+                                            });
+                                        }
+                                        if (window.AmusicNative && typeof window.AmusicNative.getStreetVoiceLyrics === 'function') {
+                                            var lrcRes = await new Promise(function(resolve) {
+                                                var reqId = 'lrc_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+                                                window.__amusic_lrc_callbacks = window.__amusic_lrc_callbacks || {};
+                                                window.__amusic_lrc_callbacks[reqId] = resolve;
+                                                setTimeout(function() {
+                                                    if (window.__amusic_lrc_callbacks[reqId]) {
+                                                        delete window.__amusic_lrc_callbacks[reqId];
+                                                        resolve(null);
+                                                    }
+                                                }, 4500);
+                                                window.AmusicNative.getStreetVoiceLyrics(reqId, sid);
+                                            });
+                                            if (lrcRes && Array.isArray(lrcRes)) {
+                                                if (lrcRes.length > 0) {
+                                                    window.__amusic_sv_lyrics_cache[sid] = lrcRes;
+                                                }
+                                                return new Response(JSON.stringify(lrcRes), {
+                                                    status: 200,
+                                                    headers: { 'Content-Type': 'application/json' }
+                                                });
                                             }
-                                        }, 4500);
-                                        window.AmusicNative.getSourcesRanking(reqId);
-                                    });
-
-                                    if (localRanking && localRanking.sources) {
-                                        return new Response(JSON.stringify(localRanking), {
-                                            status: 200,
-                                            headers: { 'Content-Type': 'application/json' }
-                                        });
+                                        }
                                     }
+                                } catch(e) {
+                                    console.warn("[AmusicNative] 端侧街声歌词异常，回退云端:", e);
                                 }
-                            } catch(e) {
-                                console.warn("[AmusicNative] 获取端侧音源测速异常，回退云端:", e);
                             }
-                        }
 
-                        return _origFetch.apply(this, arguments);
-                    };
+                            // C. 拦截 /api/sources: 替换为手机端本机的实测延迟清单
+                            if (url.indexOf('/api/sources') !== -1 && (!init || !init.method || init.method === 'GET')) {
+                                try {
+                                    if (window.AmusicNative && typeof window.AmusicNative.getSourcesRanking === 'function') {
+                                        var localRanking = await new Promise(function(resolve) {
+                                            var reqId = 'rank_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+                                            window.__amusic_rank_callbacks = window.__amusic_rank_callbacks || {};
+                                            window.__amusic_rank_callbacks[reqId] = resolve;
+                                            setTimeout(function() {
+                                                if (window.__amusic_rank_callbacks[reqId]) {
+                                                    delete window.__amusic_rank_callbacks[reqId];
+                                                    resolve(null);
+                                                }
+                                            }, 4500);
+                                            window.AmusicNative.getSourcesRanking(reqId);
+                                        });
+
+                                        if (localRanking && localRanking.sources) {
+                                            return new Response(JSON.stringify(localRanking), {
+                                                status: 200,
+                                                headers: { 'Content-Type': 'application/json' }
+                                            });
+                                        }
+                                    }
+                                } catch(e) {
+                                    console.warn("[AmusicNative] 获取端侧音源测速异常，回退云端:", e);
+                                }
+                            }
+
+                            return _origFetch.apply(this, arguments);
+                        };
+                    }
                 }
+
+                // 在 onPageFinished 时机下安全补挂 window.player 监听（避免 onPageStarted 早退漏挂）
+                if (window.player && typeof window.player.on === 'function' && !window.player.__amusic_hooks_attached) {
+                    window.player.__amusic_hooks_attached = true;
+                    window.player.on('stateChange', function() {
+                        window.__amusic_sync_state && window.__amusic_sync_state();
+                    });
+                    window.player.on('playlistChange', function() {
+                        window.__amusic_sync_state && window.__amusic_sync_state();
+                    });
+                }
+                window.__amusic_sync_state && window.__amusic_sync_state();
             })();
         """.trimIndent()
 
         view?.evaluateJavascript(bridgeJs, null)
     }
 
-    fun sendResolveResult(reqId: String, resultJson: String?) {
+    private fun dispatchCallback(mapName: String, reqId: String, resultJson: String?) {
         val payload = resultJson ?: "null"
-        val js = "(function(){ if(window.__amusic_resolve_callbacks && window.__amusic_resolve_callbacks['$reqId']) { window.__amusic_resolve_callbacks['$reqId']($payload); delete window.__amusic_resolve_callbacks['$reqId']; } })();"
+        val quotedId = org.json.JSONObject.quote(reqId)
+        val js = "(function(){ var m = window['$mapName']; if(m && m[$quotedId]) { m[$quotedId]($payload); delete m[$quotedId]; } })();"
         webView.post {
             webView.evaluateJavascript(js, null)
         }
+    }
+
+    fun sendResolveResult(reqId: String, resultJson: String?) {
+        dispatchCallback("__amusic_resolve_callbacks", reqId, resultJson)
     }
 
     fun sendRankingResult(reqId: String, resultJson: String?) {
-        val payload = resultJson ?: "null"
-        val js = "(function(){ if(window.__amusic_rank_callbacks && window.__amusic_rank_callbacks['$reqId']) { window.__amusic_rank_callbacks['$reqId']($payload); delete window.__amusic_rank_callbacks['$reqId']; } })();"
-        webView.post {
-            webView.evaluateJavascript(js, null)
-        }
+        dispatchCallback("__amusic_rank_callbacks", reqId, resultJson)
     }
 
     fun sendLyricResult(reqId: String, resultJson: String?) {
-        val payload = resultJson ?: "null"
-        val js = "(function(){ if(window.__amusic_lrc_callbacks && window.__amusic_lrc_callbacks['$reqId']) { window.__amusic_lrc_callbacks['$reqId']($payload); delete window.__amusic_lrc_callbacks['$reqId']; } })();"
-        webView.post {
-            webView.evaluateJavascript(js, null)
-        }
+        dispatchCallback("__amusic_lrc_callbacks", reqId, resultJson)
     }
 
     fun dispatchAction(action: String) {

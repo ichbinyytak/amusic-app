@@ -39,7 +39,7 @@ object LocalAudioProxy {
 
     private val okHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS) // 0 表示流式传输无读取超时
+        .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
@@ -117,6 +117,7 @@ object LocalAudioProxy {
     private fun handleClient(socket: Socket) {
         try {
             socket.use { client ->
+                client.soTimeout = 30_000
                 val input = client.getInputStream()
                 val output = client.getOutputStream()
 
@@ -211,6 +212,7 @@ object LocalAudioProxy {
             reqBuilder.head()
         }
 
+        var headersSent = false
         try {
             okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
                 val code = resp.code
@@ -218,17 +220,32 @@ object LocalAudioProxy {
                     if (code == 206) "Partial Content" else if (code == 200) "OK" else "Status $code"
                 }
 
+                val contentType = resp.header("Content-Type") ?: "audio/mpeg"
+                val finalUrl = resp.request.url.toString()
+                val isM3u8 = finalUrl.contains(".m3u8", ignoreCase = true) ||
+                    targetUrl.contains(".m3u8", ignoreCase = true) ||
+                    contentType.contains("mpegurl", ignoreCase = true)
+
+                val body = resp.body
+                val rewrittenM3u8Bytes = if (isM3u8 && method != "HEAD" && body != null) {
+                    rewriteM3u8(body.string(), finalUrl).toByteArray(Charsets.UTF_8)
+                } else {
+                    null
+                }
+
                 val headerBuilder = StringBuilder()
                 headerBuilder.append("HTTP/1.1 $code $statusText\r\n")
-
-                val contentType = resp.header("Content-Type") ?: "audio/mpeg"
                 headerBuilder.append("Content-Type: $contentType\r\n")
 
-                resp.header("Content-Length")?.let {
-                    headerBuilder.append("Content-Length: $it\r\n")
-                }
-                resp.header("Content-Range")?.let {
-                    headerBuilder.append("Content-Range: $it\r\n")
+                if (rewrittenM3u8Bytes != null) {
+                    headerBuilder.append("Content-Length: ${rewrittenM3u8Bytes.size}\r\n")
+                } else if (!isM3u8) {
+                    resp.header("Content-Length")?.let {
+                        headerBuilder.append("Content-Length: $it\r\n")
+                    }
+                    resp.header("Content-Range")?.let {
+                        headerBuilder.append("Content-Range: $it\r\n")
+                    }
                 }
                 headerBuilder.append("Accept-Ranges: bytes\r\n")
                 headerBuilder.append("Access-Control-Allow-Origin: *\r\n")
@@ -239,28 +256,12 @@ object LocalAudioProxy {
 
                 output.write(headerBuilder.toString().toByteArray(Charsets.US_ASCII))
                 output.flush()
+                headersSent = true
 
-                if (method == "HEAD") return
+                if (method == "HEAD" || body == null) return
 
-                val body = resp.body ?: return
-
-                // 若为 m3u8 索引，将相对切片路径重写为绝对路径，防止 HLS 播放器解析失败
-                if (targetUrl.contains(".m3u8") || contentType.contains("mpegurl")) {
-                    val text = body.string()
-                    val baseUri = URI(targetUrl)
-                    val rewritten = text.lineSequence().map { l ->
-                        val trimmed = l.trim()
-                        if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
-                            try {
-                                baseUri.resolve(trimmed).toString()
-                            } catch (_: Exception) {
-                                trimmed
-                            }
-                        } else {
-                            l
-                        }
-                    }.joinToString("\n")
-                    output.write(rewritten.toByteArray(Charsets.UTF_8))
+                if (rewrittenM3u8Bytes != null) {
+                    output.write(rewrittenM3u8Bytes)
                     output.flush()
                 } else {
                     // 二进制音频流直通传输 (MP3 / FLAC / M4A / AAC 等)
@@ -277,8 +278,35 @@ object LocalAudioProxy {
             // 连接重置或管道破裂，正常断开
         } catch (e: Exception) {
             Log.w(TAG, "OkHttp 转发音频流失败: ${e.message}")
-            sendSimpleResponse(output, 502, "Bad Gateway")
+            if (!headersSent) {
+                sendSimpleResponse(output, 502, "Bad Gateway")
+            }
         }
+    }
+
+    internal fun rewriteM3u8(text: String, finalUrl: String): String {
+        val baseUri = URI(finalUrl)
+        val uriAttrRegex = Regex("""URI="([^"]+)"""")
+        return text.lineSequence().map { line ->
+            val trimmed = line.trim()
+            when {
+                trimmed.isEmpty() -> line
+                trimmed.startsWith("#") -> uriAttrRegex.replace(line) { match ->
+                    val raw = match.groupValues[1]
+                    val resolved = try {
+                        baseUri.resolve(raw).toString()
+                    } catch (_: Exception) {
+                        raw
+                    }
+                    """URI="$resolved""""
+                }
+                else -> try {
+                    baseUri.resolve(trimmed).toString()
+                } catch (_: Exception) {
+                    trimmed
+                }
+            }
+        }.joinToString("\n")
     }
 
     private fun sendSimpleResponse(output: java.io.OutputStream, code: Int, message: String) {

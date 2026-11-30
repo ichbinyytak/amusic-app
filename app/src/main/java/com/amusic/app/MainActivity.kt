@@ -43,15 +43,32 @@ class MainActivity : AppCompatActivity(), MediaSessionManager.ControlListener {
     private lateinit var webBridge: AmusicWebBridge
     private lateinit var localResolver: LocalResolver
 
+    private data class TrackSnapshot(
+        val title: String,
+        val artist: String,
+        val album: String,
+        val artworkUrl: String
+    )
+
     private var musicService: MusicService? = null
     private var isBound = false
+    private var pendingTrack: TrackSnapshot? = null
+    private var pendingPlayingState: Boolean? = null
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             val binder = service as MusicService.LocalBinder
-            musicService = binder.getService()
-            musicService?.setControlListener(this@MainActivity)
+            val connectedService = binder.getService()
+            musicService = connectedService
+            connectedService.setControlListener(this@MainActivity)
             isBound = true
+
+            pendingTrack?.let {
+                connectedService.updateTrackMetadata(it.title, it.artist, it.album, it.artworkUrl)
+            }
+            pendingPlayingState?.let {
+                connectedService.updatePlaybackState(it)
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -154,12 +171,14 @@ class MainActivity : AppCompatActivity(), MediaSessionManager.ControlListener {
                     artworkUrl: String
                 ) {
                     runOnUiThread {
+                        pendingTrack = TrackSnapshot(title, artist, album, artworkUrl)
                         musicService?.updateTrackMetadata(title, artist, album, artworkUrl)
                     }
                 }
 
                 override fun onPlaybackStateChanged(isPlaying: Boolean) {
                     runOnUiThread {
+                        pendingPlayingState = isPlaying
                         musicService?.updatePlaybackState(isPlaying)
                     }
                 }
